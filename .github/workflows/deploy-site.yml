@@ -38,6 +38,8 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter ok200-website build
+      - name: Validate the generated sitemap
+        run: python3 website/scripts/check-sitemap.py website/dist
       - uses: actions/upload-pages-artifact@v3
         with:
           path: website/dist

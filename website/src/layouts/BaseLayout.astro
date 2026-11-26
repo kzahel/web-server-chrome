@@ -7,8 +7,9 @@ interface Props {
 }
 
 const { title, description } = Astro.props;
+const pagePath = Astro.url.pathname.replace(/\.html$/, "");
 const canonicalURL = new URL(
-  Astro.url.pathname.replace(/\.html$/, ""),
+  pagePath === "/index" ? "/" : pagePath,
   Astro.site,
 );
 ---

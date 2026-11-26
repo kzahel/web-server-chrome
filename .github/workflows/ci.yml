@@ -22,6 +22,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm build
+      - name: Validate the generated website sitemap
+        run: python3 website/scripts/check-sitemap.py website/dist
       - run: pnpm test
       - run: node --test tests/http-conformance/validate.test.mjs
       - run: node --test tests/compatibility/validate.test.mjs

@@ -452,3 +452,14 @@ The failed promotion left the production track unchanged. Preserve the active
 review and retry the same candidate with `status=completed` only after review
 clears and fresh candidate/track checks match; no further release-direction
 approval is required. Scheduled advancement stays report-only.
+
+## Outcome reconciliation, 2026-12-07
+
+Apple completed review of 0.1.0 (2) and the version was released on
+2026-12-06 (App Store lookup: `currentVersionReleaseDate`
+2026-12-06T15:48:59Z); App Store Connect reports READY_FOR_DISTRIBUTION.
+Play Console reports nothing in review, last publication 2026-11-04 and Policy
+status "No issues found". Production remained 0.2.4/code 9: the approved
+0.2.5/code 10 promotion was never retried and is superseded by 0.2.6/code 11,
+the first release through the tag-driven Play path recorded in
+[`../topics/android-play-publishing.md`](../topics/android-play-publishing.md).

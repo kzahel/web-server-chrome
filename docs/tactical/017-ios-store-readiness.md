@@ -1,6 +1,9 @@
 # Tactical 017: iOS Store Readiness
 
-**Status:** first signed build uploaded/processed; final review/device gates active.
+**Status:** 0.1.0 (2) approved and released on the App Store on 2026-12-06;
+the exact store-delivered physical-device acceptance remains open. Releases
+are now tag-driven (`ios-vX.Y.Z`, see
+[`../runbooks/ios-app-store-archive.md`](../runbooks/ios-app-store-archive.md)).
 The separately authorized publication execution is recorded in
 [Tactical024](024-nineteen-language-publication.md). The initial baseline
 below is historical; it no longer describes current store/signing setup.

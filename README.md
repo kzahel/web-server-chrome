@@ -11,8 +11,8 @@ The original Chrome App was used by 200,000+ people for local web development an
 - **Chrome Extension** — A familiar launcher for the installed server app
 - **Desktop App** — Native app (Tauri) for Mac, Windows, and Linux
 - **Android / ChromeOS** — Native app, published on Google Play
-- **iOS** — Native SwiftUI/Swift app with foreground serving (source/device
-  accepted; App Store release pending)
+- **iOS** — Native SwiftUI/Swift app with foreground serving, published on the
+  [App Store](https://apps.apple.com/us/app/200-ok-web-server/id6828736638)
 - **ChromeOS Linux** — A small Rust launcher/controller for Chromebooks
   without Google Play
 
@@ -47,12 +47,12 @@ APK and AAB with the physically validated ChromeOS LAN-address correction. The
 maintainer reports `v0.2.1` submitted to Play; Play may continue serving an
 earlier artifact until review and rollout finish.
 
-A standalone native iOS application is now implemented but not released. It
-uses SwiftUI and a Swift HTTP/storage implementation, reuses the product
-artwork rather than another platform's code, and stops when iOS backgrounds
-it. Its simulator/Release gates and same-Wi-Fi external HTTP campaign passed on
-the attached physical iPhone; App Store packaging and TestFlight are separate
-remaining work.
+A standalone native iOS application, 0.1.0, has been on the App Store since
+December 6, 2026. It uses SwiftUI and a Swift HTTP/storage implementation,
+reuses the product artwork rather than another platform's code, and stops when
+iOS backgrounds it. Its simulator/Release gates and same-Wi-Fi external HTTP
+campaign passed on a development build on a physical iPhone; the same
+campaign on the App Store-delivered build is still pending.
 
 See the living
 [product branding decision](docs/topics/product-branding.md),
@@ -88,8 +88,7 @@ The scoped Play-free Linux fallback is recorded in
 ## Roadmap
 
 ### Coming Soon
-- Package, TestFlight-test, review, and accept the exact App Store-delivered
-  native iOS app
+- Accept the exact App Store-delivered native iOS app on a physical iPhone
 - Complete store review, rollout, and controlled delivery proof for the
   submitted Android and launcher-focused extension candidates
 - Complete the final legacy Chrome App migration update

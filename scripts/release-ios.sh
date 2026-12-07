@@ -34,7 +34,7 @@ if [[ -n "$(git status --porcelain --untracked-files=normal)" ]]; then
   exit 1
 fi
 
-tag="ios-v${version}-b${build}"
+tag="ios-v${version}"
 if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
   echo "Error: Local tag already exists: $tag" >&2
   exit 1
@@ -49,6 +49,12 @@ if [[ -n "$remote_tag" ]]; then
 fi
 if ! rg -F -q "## $version ($build)" "$changelog"; then
   echo "Error: iOS changelog has no entry for $version ($build)" >&2
+  exit 1
+fi
+
+whats_new="$repo_root/ios/store/en-US/whats_new.txt"
+if [[ ! -s "$whats_new" ]] || grep -q '^TODO' "$whats_new"; then
+  echo "Error: Describe this update in ios/store/en-US/whats_new.txt" >&2
   exit 1
 fi
 
@@ -102,5 +108,6 @@ git tag "$tag"
 
 echo "Prepared local iOS tag $tag at $(git rev-parse HEAD)."
 echo "Nothing was pushed, built in CI, uploaded, submitted, or published."
-echo "Maintainer push command: git push --atomic origin main $tag"
-echo "After the tag is pushed, manually dispatch the iOS App Store Candidate workflow at $tag."
+echo "Check ios/store/en-US/whats_new.txt, then release with:"
+echo "  git push --atomic origin main $tag"
+echo "The tag builds, uploads, submits for App Review and releases after approval."

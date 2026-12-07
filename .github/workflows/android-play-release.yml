@@ -1,0 +1,73 @@
+name: Android Play Release
+
+# Pushing an android-vX.Y.Z tag on main releases it to Google Play with no
+# further action. When the tag's Android CI run succeeds, this workflow waits
+# until android-play.py accepts the candidate's provenance (it also needs a
+# green main CI run covering the source), then dispatches Android Play Publish
+# from main: internal track, then the same bundle to production.
+#
+# Repository variable ANDROID_PLAY_AUTO_PRODUCTION selects production:
+#   completed (default) - full release after the internal commit
+#   staged              - 1% on standard-7d; android-play-advance steps it
+#   none                - stop at internal testing
+#   off                 - do not publish automatically at all
+# Google's Workload Identity condition only admits android-play-publish.yml
+# dispatched from main, so this workflow never authenticates to Google.
+
+on:
+  workflow_run:
+    workflows: [Android CI]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: android-play-release-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'android-v') &&
+      vars.ANDROID_PLAY_AUTO_PRODUCTION != 'off'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Wait until the tagged candidate passes publication checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          [[ "$TAG" =~ ^android-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Unexpected tag $TAG" >&2; exit 1; }
+          # Main CI for the tagged commit may still be running; retry for up to an hour.
+          for attempt in $(seq 1 30); do
+            git fetch -q --tags origin main
+            if python3 scripts/android-play.py verify --tag "$TAG" --notes '' > "$RUNNER_TEMP/verify.log" 2>&1; then
+              cat "$RUNNER_TEMP/verify.log"
+              exit 0
+            fi
+            echo "Attempt $attempt: $(tail -n 1 "$RUNNER_TEMP/verify.log")"
+            sleep 120
+          done
+          cat "$RUNNER_TEMP/verify.log" >&2
+          exit 1
+
+      - name: Dispatch Android Play Publish from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+          PRODUCTION: ${{ vars.ANDROID_PLAY_AUTO_PRODUCTION || 'completed' }}
+        run: |
+          case "$PRODUCTION" in completed|staged|none) ;; *) echo "Unknown ANDROID_PLAY_AUTO_PRODUCTION: $PRODUCTION" >&2; exit 1 ;; esac
+          gh workflow run android-play-publish.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f tag="$TAG" -f track=internal -f status=completed -f production="$PRODUCTION"
+          echo "Dispatched Android Play Publish for $TAG (production: $PRODUCTION)." >> "$GITHUB_STEP_SUMMARY"

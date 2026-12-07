@@ -106,13 +106,19 @@ remain the external eligibility contract.
 ## Release contract
 
 Android tags build signed APK/AAB candidates after source and instrumentation
-checks. They do not change Play. The existing signer, package, supported OS
+checks, then publish them to Play without further action (accepted December 7,
+2026: a pushed tag is the release decision). The existing signer, package, supported OS
 range and asset names remain unchanged. Additive build.json binds the AAB
 SHA-256 to its exact source, tag, version and successful build run; SHA256SUMS
 covers the receipt too. Published candidate assets must never be replaced.
 Android releases use latest=false so the existing desktop GitHub Latest/updater path is preserved.
 
-Play publication is explicitly dispatched from main. Before Google auth, the
+Play publication always runs as `android-play-publish.yml` dispatched from
+main, because the Workload Identity condition admits only that. For a tag,
+`android-play-release.yml` performs the dispatch after tag Android CI succeeds:
+internal `completed`, then a `promote` job moves the same bundle to production
+as selected by `ANDROID_PLAY_AUTO_PRODUCTION` (default `completed`; `staged`,
+`none` or `off`). Before Google auth, the
 publisher requires a successful exact-source main CI run, a successful tag-push
 Android CI run, a tag on main, matching tagged Gradle versions and matching
 permanent GitHub release assets. Older candidates lacking a receipt remain
@@ -122,8 +128,8 @@ Internal publication may upload. Production only promotes a bundle Play
 already holds, comparing Play's SHA-256 with the same candidate. Credentials
 are short-lived OIDC/WIF tokens, with separate app-scoped testing/production
 service accounts and exact workflow/ref/environment restrictions. Build jobs
-receive no Play credentials. Production changes require GitHub environment
-review; halt has a separate main-only environment without review delay.
+receive no Play credentials. The production environment no longer
+requires a GitHub reviewer; halt keeps a separate main-only environment.
 
 Each operation uses one edit, validates before commit, discards uncommitted
 edits on failure, and never retries an ambiguous commit. ERROR_IF_IN_REVIEW

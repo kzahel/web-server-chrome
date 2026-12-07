@@ -15,14 +15,42 @@ gh workflow run android-play-publish.yml --ref main -f track=production -f statu
 
 Omitting the tag is allowed only for check. This reads the selected track and
 all three Reporting metric-set metadata endpoints, then discards the temporary
-edit. It does not upload a bundle or commit a store change. Production still
-uses its normal GitHub environment review.
+edit. It does not upload a bundle or commit a store change.
 
-## Build and internal release
+## Tag release (default)
 
 Prepare the changelog, then run `scripts/release-android.sh VERSION` on clean
-main and atomically push main and the local tag. Wait for main CI and tag
-Android CI to succeed. The tag only publishes the GitHub candidate.
+main and atomically push main and the local tag. Nothing else is required:
+
+1. Tag Android CI builds, tests and signs the APK/AAB and creates the permanent
+   GitHub release candidate.
+2. When it succeeds, `android-play-release.yml` retries `android-play.py
+   verify` for up to an hour, until main CI for the tagged source is green,
+   then dispatches `android-play-publish.yml` from main with
+   `track=internal status=completed` and the production mode below.
+3. That run commits the bundle to internal testing, then its `promote` job
+   (environment `android-play-production`) promotes the same bundle to
+   production in one more edit.
+
+Repository variable `ANDROID_PLAY_AUTO_PRODUCTION` selects the production step:
+`completed` (default, 100%), `staged` (1% on `standard-7d`, advanced by the
+daily advancer), `none` (internal only) or `off` (no automatic publication).
+With few users the vitals gate holds a staged rollout at 1% indefinitely, so
+`staged` also needs the advancer in act mode and enough Play vitals data.
+
+If production fails with `FAILED_PRECONDITION` because earlier changes are
+still in Google review, the internal release has already committed. After
+review clears, rerun only the production step:
+
+```sh
+gh workflow run android-play-publish.yml --ref main \
+  -f tag=android-vVERSION -f track=production -f status=completed
+```
+
+## Manual internal release
+
+To publish by hand, set `ANDROID_PLAY_AUTO_PRODUCTION=off` before pushing the
+tag, wait for main CI and tag Android CI to succeed, then:
 
 ```sh
 gh workflow run android-play-publish.yml --ref main \
@@ -44,9 +72,9 @@ changelog supply `-f release_notes='Short release notes'`.
 
 ## Production promotion
 
-Verify the internal candidate and cross-version acceptance first. Request a
-production check, then an explicitly approved staged promotion of the same
-bundle; production refuses a fresh upload.
+Tag releases promote automatically (above). By hand, request a production
+check, then a staged or complete promotion of the same bundle; production
+refuses a fresh upload.
 
 ```sh
 gh workflow run android-play-publish.yml --ref main \
@@ -56,9 +84,9 @@ gh workflow run android-play-publish.yml --ref main \
   -f fraction=0.01 -f plan=standard-7d
 ```
 
-Approve the GitHub production environment after reviewing the exact candidate.
-`draft` saves a draft; `completed` explicitly releases to the whole selected
-track. These are deliberate choices, never implicit fallbacks. Google review
+Since December 2026 the `android-play-production` environment has no required
+reviewer: the tag push is the release decision. `draft` saves a draft;
+`completed` explicitly releases to the whole selected track. These are deliberate choices, never implicit fallbacks. Google review
 and managed-publishing settings can delay availability after API submission.
 
 ## Operate a rollout
@@ -75,8 +103,7 @@ gh workflow run android-play-rollout.yml --ref main \
 gh workflow run android-play-advance.yml --ref main -f mode=report
 ```
 
-Halt skips production review so stopping a bad rollout is immediate. Other
-manual changes require it. Fractions only increase. The schedule reads
+Halt uses its own environment so it never waits on production settings. Fractions only increase. The schedule reads
 `ANDROID_PLAY_ADVANCE_MODE` from `android-play-rollout`, defaulting to report.
 Set it to act only after reviewing live vitals and the approved rollout plan;
 explicit dispatch also supports act. Both modes preserve an active Console
@@ -98,7 +125,7 @@ environment subjects. Do not change the repository OIDC subject template
 without updating the existing Web Store trust too. Bind testing only to
 android-play-internal; production to android-play-production, android-play-halt
 and android-play-rollout. Use main-only deployment policies on all four.
-Require production review; leave halt independent. Set the environment
+Production needs no reviewer for tag releases; leave halt independent. Set the environment
 variables ANDROID_PLAY_WIF_PROVIDER and ANDROID_PLAY_SERVICE_ACCOUNT, and
 ANDROID_PLAY_ADVANCE_MODE=report on the rollout environment. Never store a
 Google JSON key. Keep concrete identities in private operational inventory.

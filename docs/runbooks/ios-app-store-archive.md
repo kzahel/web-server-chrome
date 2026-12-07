@@ -117,53 +117,77 @@ response only in the ignored evidence directory. It does not upload a build.
 The API-key path must name a mode-restricted local `.p8`; never put its contents
 in this repository or a command-line argument.
 
-## Local candidate tag
+## Release tag
 
-Prepare a candidate only from clean `main`. The checked local release helper
-requires the exact changelog/version/build tuple, rejects existing local or
-remote tags, and reruns the complete release gate:
+Prepare a release only from clean `main`. Update `ios/store/en-US/whats_new.txt`
+(the App Store "What's New" text, at most 4,000 characters) and add the
+`## X.Y.Z (build)` entry to `ios/CHANGELOG.md`. The checked local release helper
+requires that changelog/version/build tuple, rejects existing local or remote
+tags, and reruns the complete release gate:
 
 ```bash
-scripts/release-ios.sh 0.1.0 1 --check
-scripts/release-ios.sh 0.1.0 1
+scripts/release-ios.sh 0.1.1 3 --check
+scripts/release-ios.sh 0.1.1 3
+git push --atomic origin main ios-v0.1.1
 ```
 
-The second command updates and commits `ios/project.yml` plus the generated
-project only when the requested tuple differs from source, then creates a local
-tag such as `ios-v0.1.0-b1`. It never pushes. If source already has the tuple,
-it tags the already accepted commit without manufacturing an empty commit.
+The helper updates and commits `ios/project.yml` plus the generated project
+only when the requested tuple differs from source, then creates the local tag
+`ios-vX.Y.Z`. It never pushes. If source already has the tuple, it tags the
+already accepted commit without manufacturing an empty commit. Build numbers
+always increase; a rejected binary is replaced by the next patch version and
+build, never by reusing either.
 
-After an attended review, the helper prints the explicit atomic push command.
-Pushing this tag does not upload to Apple; the App Store workflow is manual
-dispatch only.
+Tags from before December 2026 used `ios-vX.Y.Z-bN` (`ios-v0.1.0-b1`,
+`ios-v0.1.0-b2`). They stay immutable; the workflow no longer accepts that form.
 
-## Guarded GitHub candidate workflow
+## Release workflow
 
-`.github/workflows/ios-release.yml` must be dispatched from an exact
-`ios-vX.Y.Z-bN` tag. It has three explicit actions:
+Pushing `ios-vX.Y.Z` runs `.github/workflows/ios-release.yml` with no further
+action:
 
-- `build-only` imports signing into an ephemeral keychain, validates the
-  certificate/profile relationship, produces and inspects the signed IPA, and
-  uploads the IPA plus ignored-style evidence as GitHub run artifacts;
-- `validate` additionally asks Apple to validate that IPA without creating a
-  build; and
-- `upload` requires the separate exact `UPLOAD` confirmation, repeats Apple
-  validation, then enters the `ios-app-store-upload` GitHub environment before
-  downloading, reinspecting, and uploading the exact IPA.
+1. `build-candidate` requires the tag commit on `main`, the matching
+   `ios/project.yml` version and changelog entry, imports signing into an
+   ephemeral keychain, validates the certificate/profile relationship,
+   produces, inspects and Apple-validates the signed IPA, and keeps the IPA
+   plus evidence as run artifacts.
+2. `upload-candidate` (environment `ios-app-store-upload`) downloads,
+   reinspects and uploads that exact IPA.
+3. `submit` (same environment) runs `ios/scripts/app-store.mjs release X.Y.Z
+   BUILD --submit`. It waits for Apple's processing, moves or creates App Store
+   version X.Y.Z, attaches the build, sets What's New, sets automatic release
+   after approval, carries the App Review contact forward with
+   `ios/store/en-US/review_notes.txt`, and submits for review.
 
-Before the first upload, configure `ios-app-store-upload` with a required
-maintainer reviewer. Configure the `IOS_TEAM_ID` repository variable and the
-secret names listed in the private signing runbook; never put their values in
-workflow source. The setup step proves the imported certificate is current,
-belongs to the expected team, and is one of the profile's developer
-certificates. It also proves that the profile is for the exact bundle, is
-distribution-only, has no devices, is not enterprise provisioning, and is not
-expired.
+Listing text and screenshots are not synchronized: App Store Connect copies
+them from the previous version, and the script only checks that the English
+listing exists. The repository's `ios/store/en-US/description.txt` is the
+August draft and differs from the live listing, so edit live listing text in
+App Store Connect until this repository adopts the live text.
 
-Both jobs remove the temporary `.p12`, profile copy, decoded `.p8`, and
-ephemeral keychain on success or failure. The workflow never adds TestFlight
-testers, submits for App Review, changes price/territories, chooses a release
-date, or publishes an approved version.
+Manual dispatch from an `ios-v` tag rehearses without submitting:
+
+- `build-only` builds and inspects the signed IPA;
+- `validate` additionally asks Apple to validate it without creating a build;
+- `upload` requires the exact `UPLOAD` confirmation and uploads for TestFlight
+  only.
+
+Dispatch `status` from `main` to list App Store versions and their states
+through the API without changing anything.
+
+`ios-app-store-upload` admits only `ios-v*` tags and, since December 2026, has
+no required reviewer: the tag push is the release decision. Configure the
+`IOS_TEAM_ID` and `IOS_ASC_APP_ID` repository variables and the secret names
+listed in the private signing runbook; never put their values in workflow
+source. The setup step proves the imported certificate is current, belongs to
+the expected team, and is one of the profile's developer certificates. It also
+proves that the profile is for the exact bundle, is distribution-only, has no
+devices, is not enterprise provisioning, and is not expired. The distribution
+certificate expires 2027-03-14; renew it and the profile before then.
+
+Jobs remove the temporary `.p12`, profile copy, decoded `.p8`, and ephemeral
+keychain on success or failure. The workflow never adds TestFlight testers or
+changes price, territories or age-rating answers.
 
 ## Acceptance and handoff
 
@@ -181,8 +205,9 @@ stop/restart, invalid-root, and foreground/background campaign.
 
 [Tactical024](../tactical/024-nineteen-language-publication.md) records the
 first complete `0.1.0 (2)` source/sign/archive/validate/upload run. The
-`ios-app-store-upload` environment is configured for exact `ios-v*` tags with
-required maintainer review. Signing reuses the existing distribution identity
+`ios-app-store-upload` environment is configured for exact `ios-v*` tags; its
+required maintainer review was removed for tag-driven releases in December
+2026. Signing reuses the existing distribution identity
 with an app-specific profile; private backup/configuration stay outside this
 repository. An encrypted PKCS12 must pass a native macOS `security import`
 check: a modern OpenSSL default export can fail macOS MAC verification even

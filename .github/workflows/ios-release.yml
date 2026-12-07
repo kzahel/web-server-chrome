@@ -1,10 +1,24 @@
-name: iOS App Store Candidate
+name: iOS App Store Release
+
+# Pushing an ios-vX.Y.Z tag on main releases it to the App Store with no
+# further action: build and inspect the signed candidate, upload it, wait for
+# Apple's processing, attach it to App Store version X.Y.Z with What's New from
+# ios/store/en-US/whats_new.txt, submit it for review and release
+# automatically after approval. ios/project.yml must already carry
+# MARKETING_VERSION X.Y.Z and a new CURRENT_PROJECT_VERSION, with a matching
+# "## X.Y.Z (build)" entry in ios/CHANGELOG.md (scripts/release-ios.sh does this).
+#
+# Manual dispatch from an ios-v tag rehearses without submitting: build-only,
+# validate (Apple validation, no upload) or upload (TestFlight only, needs the
+# UPLOAD confirmation). status, from any ref, lists App Store versions.
 
 on:
+  push:
+    tags: ['ios-v*']
   workflow_dispatch:
     inputs:
       release_action:
-        description: Build, Apple-validate, or explicitly upload the tagged candidate
+        description: Rehearse the tagged candidate, upload it without submitting, or read App Store status
         required: true
         default: build-only
         type: choice
@@ -12,6 +26,7 @@ on:
           - build-only
           - validate
           - upload
+          - status
       upload_confirmation:
         description: Type UPLOAD only when release_action is upload
         required: false
@@ -25,37 +40,57 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  status:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_action == 'status'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: List App Store versions
+        env:
+          IOS_ASC_APP_ID: ${{ vars.IOS_ASC_APP_ID }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+        run: node ios/scripts/app-store.mjs status
+
   build-candidate:
+    if: github.event_name == 'push' || inputs.release_action != 'status'
     runs-on: macos-26
     outputs:
       version: ${{ steps.candidate.outputs.version }}
       build: ${{ steps.candidate.outputs.build }}
+      action: ${{ steps.candidate.outputs.action }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Require an exact iOS release tag and confirmation
+      - name: Require an exact iOS release tag on main
         id: candidate
         env:
-          RELEASE_ACTION: ${{ inputs.release_action }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ACTION: ${{ github.event_name == 'push' && 'release' || inputs.release_action }}
           UPLOAD_CONFIRMATION: ${{ inputs.upload_confirmation }}
         run: |
-          if [[ "$GITHUB_REF_TYPE" != "tag" || ! "$GITHUB_REF_NAME" =~ ^ios-v([0-9]+\.[0-9]+\.[0-9]+)-b([1-9][0-9]*)$ ]]; then
-            echo "Dispatch this workflow from an ios-vX.Y.Z-bN tag" >&2
+          if [[ "$GITHUB_REF_TYPE" != "tag" || ! "$GITHUB_REF_NAME" =~ ^ios-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "Run this workflow from an ios-vX.Y.Z tag" >&2
             exit 1
           fi
           VERSION="${BASH_REMATCH[1]}"
-          BUILD="${BASH_REMATCH[2]}"
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          [[ "$status" = behind || "$status" = identical ]] || { echo "$GITHUB_SHA is not on main" >&2; exit 1; }
           SPEC_VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION: *//p' ios/project.yml | head -n 1)"
-          SPEC_BUILD="$(sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION: *//p' ios/project.yml | head -n 1)"
+          BUILD="$(sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION: *//p' ios/project.yml | head -n 1)"
           test "$VERSION" = "$SPEC_VERSION"
-          test "$BUILD" = "$SPEC_BUILD"
+          [[ "$BUILD" =~ ^[1-9][0-9]*$ ]]
           grep -F -q "## $VERSION ($BUILD)" ios/CHANGELOG.md
           if [[ "$RELEASE_ACTION" == "upload" && "$UPLOAD_CONFIRMATION" != "UPLOAD" ]]; then
             echo "Upload requires the exact UPLOAD confirmation" >&2
             exit 1
           fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$VERSION"
+            echo "build=$BUILD"
+            echo "action=$RELEASE_ACTION"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Install release tools
         run: brew install xcodegen ripgrep
@@ -70,7 +105,7 @@ jobs:
         run: ios/scripts/prepare-ci-signing.sh
 
       - name: Prepare ephemeral App Store Connect key
-        if: inputs.release_action != 'build-only'
+        if: steps.candidate.outputs.action != 'build-only'
         env:
           ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
           ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
@@ -93,8 +128,9 @@ jobs:
           ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
           ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
           IOS_RELEASE_OUTPUT_DIR: ${{ runner.temp }}/ok200-release
+          RELEASE_ACTION: ${{ steps.candidate.outputs.action }}
         run: |
-          if [[ "${{ inputs.release_action }}" == "build-only" ]]; then
+          if [[ "$RELEASE_ACTION" == "build-only" ]]; then
             ios/scripts/release-archive.sh --signed
           else
             ios/scripts/release-archive.sh --signed --validate
@@ -115,7 +151,7 @@ jobs:
 
   upload-candidate:
     needs: build-candidate
-    if: inputs.release_action == 'upload'
+    if: needs.build-candidate.outputs.action == 'upload' || needs.build-candidate.outputs.action == 'release'
     runs-on: macos-26
     environment: ios-app-store-upload
     steps:
@@ -184,3 +220,33 @@ jobs:
       - name: Remove ephemeral App Store Connect key
         if: always()
         run: ios/scripts/cleanup-ci-signing.sh
+
+  submit:
+    needs: [build-candidate, upload-candidate]
+    if: needs.build-candidate.outputs.action == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment: ios-app-store-upload
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Attach the processed build and submit for review
+        env:
+          IOS_ASC_APP_ID: ${{ vars.IOS_ASC_APP_ID }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+          VERSION: ${{ needs.build-candidate.outputs.version }}
+          BUILD: ${{ needs.build-candidate.outputs.build }}
+          IOS_APP_STORE_RECEIPT: ${{ runner.temp }}/ios-app-store.json
+        run: |
+          node ios/scripts/app-store.mjs release "$VERSION" "$BUILD" --submit
+          { echo '```json'; cat "$IOS_APP_STORE_RECEIPT"; echo '```'
+            echo 'Submitted for App Review; Apple releases it automatically after approval.'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-app-store-receipt-${{ github.run_id }}
+          path: ${{ runner.temp }}/ios-app-store.json
+          if-no-files-found: ignore

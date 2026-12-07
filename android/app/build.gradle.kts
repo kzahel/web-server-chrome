@@ -15,8 +15,8 @@ android {
         applicationId = "app.ok200.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.2.5"
+        versionCode = 11
+        versionName = "0.2.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

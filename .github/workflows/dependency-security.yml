@@ -37,9 +37,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm audit
-      # The WebdriverIO/mocha e2e harness is dev-only and pins glob/minimatch
-      # below their fixed majors (moderate, attacker-pattern-only advisories).
-      - run: npm audit --prefix desktop/tauri-app/e2e --audit-level=high
+      # The dev-only WebdriverIO/mocha e2e harness overrides glob/minimatch to
+      # their fixed majors (see its package.json), so audit it at full strictness.
+      - run: npm audit --prefix desktop/tauri-app/e2e
 
   rust:
     runs-on: ubuntu-latest

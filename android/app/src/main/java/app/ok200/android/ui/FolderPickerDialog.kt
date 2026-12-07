@@ -1,5 +1,6 @@
 package app.ok200.android.ui
 
+import android.content.res.Resources
 import android.os.Environment
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,15 +59,28 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import app.ok200.android.R
 import app.ok200.android.server.storage.readableStorageVolumeShortcuts
 import java.io.File
 
 @Immutable
 data class FileEntry(val name: String, val path: String)
+
+internal fun Resources.folderPickerCounts(folderCount: Int, fileCount: Int): String? {
+    val folders: String
+    val files: String
+    try {
+        folders = getQuantityString(R.plurals.folder_picker_folder_count, folderCount, folderCount)
+        files = getQuantityString(R.plurals.folder_picker_file_count, fileCount, fileCount)
+    } catch (_: NullPointerException) {
+        // Some Android builds pass a null resource locale to ICU during plural lookup.
+        return null
+    }
+    return getString(R.string.folder_picker_counts, folders, files)
+}
 
 // Custom scrollbar modifier that only invalidates its own draw layer,
 // not the entire LazyColumn content.
@@ -313,24 +327,21 @@ fun FolderPickerDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val folderCount = pluralStringResource(
-                        R.plurals.folder_picker_folder_count,
-                        subdirs.size,
-                        subdirs.size
-                    )
-                    val fileCount = pluralStringResource(
-                        R.plurals.folder_picker_file_count,
-                        files.size,
-                        files.size
-                    )
-                    Text(
-                        text = stringResource(R.string.folder_picker_counts, folderCount, fileCount),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    val resources = LocalContext.current.resources
+                    val counts = remember(resources, LocalConfiguration.current, subdirs.size, files.size) {
+                        resources.folderPickerCounts(subdirs.size, files.size)
+                    }
+                    Box(Modifier.weight(1f)) {
+                        if (counts != null) {
+                            Text(
+                                text = counts,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = stringResource(R.string.folder_picker_hidden),

@@ -1,11 +1,13 @@
 package app.ok200.android
 
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import app.ok200.android.localization.localizedContext
 import app.ok200.android.settings.ServerLifetimeMode
+import app.ok200.android.ui.folderPickerCounts
 import java.io.File
 import java.net.URL
 import kotlinx.coroutines.runBlocking
@@ -17,6 +19,7 @@ import androidx.core.os.LocaleListCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -26,6 +29,27 @@ import java.util.Locale
 @RunWith(AndroidJUnit4::class)
 class LocalizationInstrumentedTest {
     @get:Rule val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun folderPickerCountsAreOptionalWhenAndroidPluralLookupFails() {
+        val activity = composeRule.activity
+        val configuration = Configuration(activity.resources.configuration).apply {
+            setLocale(Locale.US)
+        }
+        val resources = activity.createConfigurationContext(configuration).resources
+        assertEquals("1 folder, 2 files", resources.folderPickerCounts(1, 2))
+
+        val brokenResources = object : Resources(resources.assets, resources.displayMetrics, configuration) {
+            override fun getQuantityText(id: Int, quantity: Int): CharSequence {
+                if (id == R.plurals.folder_picker_file_count) {
+                    throw NullPointerException("Null resource locale in Android plural lookup")
+                }
+                return resources.getQuantityText(id, quantity)
+            }
+        }
+        assertNull(brokenResources.folderPickerCounts(1, 2))
+    }
 
     @Test
     fun translatedResourcesAndRecreationPreserveApplicationController() {

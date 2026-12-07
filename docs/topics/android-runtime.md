@@ -14,7 +14,11 @@ review/public availability separate. The maintainer authorized code 10 at
 remain in review. See the [publishing topic](android-play-publishing.md) and
 Tacticals 022/024 for exact release evidence and claim limits.**
 
-Last reconciled: **2026-11-01**. Console identified the All Files Access
+On **2026-11-26**, Play Console showed **0.2.4/code 9** in production and
+flagged the user-perceived crash rate.
+See [Play crash investigation](#play-crash-investigation).
+
+On **2026-11-01**, Console identified the All Files Access
 rejection as 0.2.4/code 9. The evidence-backed appeal and refreshed listing /
 declaration are submitted; outcomes remain pending. Source now improves storage
 mode discovery, removable-volume selection and broad-root warnings, with local
@@ -391,6 +395,47 @@ remain required. Failed tag builds retain validator diagnostics. See
 [Tactical 021](../tactical/021-store-publishing-parity.md) for hosted repairs
 and internal distribution evidence; no released runtime is stranded by these
 publishing-only changes.
+
+## Play crash investigation
+
+On 2026-11-26, Play Console showed a **1.85%** user-perceived crash rate for
+the last 28 days, **0.76 percentage points** above Play's 1.09% threshold.
+The 0.2.4 production release card showed 1.75%. The user-perceived crash
+report for October 29 through November 26 contained nine foreground events,
+all on 0.2.4/code 9 and the Infinix SMART Series X6725 running Android 15
+(API 35). Play showed one affected user per cluster. The reports do not
+establish whether the clusters overlap.
+[Google Play's crash-rate thresholds](https://support.google.com/googleplay/android-developer/answer/9844486)
+
+| Events | Crash path | Evidence |
+|---:|---|---|
+| 6 | Android configuration change | Null receiver in `ConfigurationController.updateLocaleListFromAppContext`, with framework frames throughout the sample. Android's source reads the first app resource locale before calling `equals`. |
+| 3 | Direct filesystem picker | `OverrideResources.getQuantityText` on the affected device reaches ICU with a null locale. The first app frame is `FolderPickerDialog.kt:311` in the 0.2.4 tag, where the picker resolves the folder-count plural. |
+
+Both stacks point to locale handling on the affected device. The exact
+configuration that produced the null locale and any shared trigger remain
+unverified. The framework crash matches Android issue 399131926. Android's
+source is consistent with an empty app resource locale list yielding a null
+first locale. Google marks the issue fixed without identifying which firmware
+contains the fix. [Android configuration source](https://android.googlesource.com/platform/prebuilts/fullsdk/sources/%2B/refs/heads/androidx-autofill-release/android-35/android/app/ConfigurationController.java),
+[Android issue 399131926](https://issuetracker.google.com/issues/399131926)
+
+The checksum-verified 0.2.4 release APK rendered the filesystem picker counts
+in English and German on a stock API 35 emulator. Changing the app locale from
+the system default to German and then to English also completed without an app
+crash in logcat. Reproduction on Infinix firmware is still open.
+
+The unreleased picker now omits the count label if the Android plural lookup
+throws a null-pointer exception. Folder browsing, selection, and the hidden
+files toggle remain available. The workaround changes only picker rendering,
+so existing folder settings and extension launches work across app versions.
+The 0.2.4 and 0.2.5 artifacts both predate this workaround. The framework
+crash runs during Android's own configuration handling and remains outside the
+picker recovery.
+
+The Android source gate and all eight instrumentation tests passed on API 35.
+The regression test verified both localized counts with working resources and
+the fallback when Android's quantity lookup throws.
 
 ## Known gaps and next direction
 

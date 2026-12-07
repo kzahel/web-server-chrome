@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep the filesystem picker usable when Android fails to look up localized
+  folder and file counts.
+
 ## [0.2.5]
 
 - Add independently reviewed offline translations for seventeen more languages

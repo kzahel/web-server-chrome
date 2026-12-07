@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## [0.2.6]
 
+### Fixed
 - Keep the filesystem picker usable when Android fails to look up localized
   folder and file counts.
 

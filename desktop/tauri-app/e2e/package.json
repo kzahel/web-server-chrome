@@ -20,6 +20,12 @@
   },
   "overrides": {
     "glob": "^14.0.6",
-    "minimatch": "^11.0.8"
+    "minimatch": "^11.0.8",
+    "cheerio": {
+      "css-what": "^8.1.0",
+      "parse5": "^8.1.1",
+      "parse5-htmlparser2-tree-adapter": "^8.0.2",
+      "parse5-parser-stream": "^8.1.1"
+    }
   }
 }

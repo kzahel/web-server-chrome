@@ -36,9 +36,13 @@ jobs:
           node-version: '24'
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      # The root package.json overrides css-what to its fixed major under svgo 4
+      # and css-select 6, because the newest svgo still requires css-what 7.
+      # Drop those overrides once svgo accepts css-what 8.
       - run: pnpm audit
-      # The dev-only WebdriverIO/mocha e2e harness overrides glob/minimatch to
-      # their fixed majors (see its package.json), so audit it at full strictness.
+      # The dev-only WebdriverIO/mocha e2e harness overrides glob/minimatch, and
+      # cheerio's css-what/parse5, to their fixed majors (see its package.json),
+      # so audit it at full strictness.
       - run: npm audit --prefix desktop/tauri-app/e2e
 
   rust:

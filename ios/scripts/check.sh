@@ -16,6 +16,7 @@ python3 "$script_dir/../../scripts/check-native-localization.py" ios
 bash -n \
   "$script_dir/cleanup-ci-signing.sh" \
   "$script_dir/inspect-release.sh" \
+  "$script_dir/install-xcodegen.sh" \
   "$script_dir/prepare-ci-signing.sh" \
   "$script_dir/check-store-metadata.sh" \
   "$script_dir/release-archive.sh" \

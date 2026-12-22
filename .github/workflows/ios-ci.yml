@@ -31,7 +31,11 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install project and source-check tools
-        run: brew install xcodegen ripgrep
+        run: |
+          brew install ripgrep
+          # Pinned: XcodeGen releases change the generated project.
+          xcodegen_bin="$(ios/scripts/install-xcodegen.sh "$RUNNER_TEMP/xcodegen")"
+          echo "$xcodegen_bin" >> "$GITHUB_PATH"
 
       - name: Boot a fresh Simulator before source UI tests
         run: |

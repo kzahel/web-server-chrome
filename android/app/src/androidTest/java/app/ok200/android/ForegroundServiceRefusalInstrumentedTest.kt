@@ -31,7 +31,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ForegroundServiceRefusalInstrumentedTest {
     private val app = ApplicationProvider.getApplicationContext<Ok200Application>()
-    private val context = RefusingContext(app)
+    private var refusal: () -> ComponentName? = {
+        throw IllegalStateException("startForegroundService() not allowed")
+    }
+    private val context = RefusingContext(app) { refusal() }
     private val settings = SettingsStore(context)
     private val controller = AndroidServerController(context, settings, app.dozeMonitor)
 
@@ -52,6 +55,17 @@ class ForegroundServiceRefusalInstrumentedTest {
     @Test
     fun refusedStartReportsFailureAndClearsDesiredRun() {
         settings.lifetimeMode = ServerLifetimeMode.RELIABLE
+
+        controller.requestStart()
+
+        assertFalse(settings.desiredRunning)
+        awaitFailure()
+    }
+
+    @Test
+    fun startWithoutServiceComponentReportsFailure() {
+        settings.lifetimeMode = ServerLifetimeMode.RELIABLE
+        refusal = { null }
 
         controller.requestStart()
 
@@ -103,11 +117,13 @@ class ForegroundServiceRefusalInstrumentedTest {
         assertEquals(app.localizedContext().getString(R.string.error_unable_to_start_server), failed.error)
     }
 
-    private class RefusingContext(base: Context) : ContextWrapper(base) {
+    private class RefusingContext(
+        base: Context,
+        private val refuse: () -> ComponentName?
+    ) : ContextWrapper(base) {
         override fun getApplicationContext(): Context = this
 
-        override fun startForegroundService(service: Intent): ComponentName =
-            throw IllegalStateException("startForegroundService() not allowed")
+        override fun startForegroundService(service: Intent): ComponentName? = refuse()
 
         override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
             super.getSharedPreferences(TEST_PREFS, mode)

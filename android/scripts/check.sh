@@ -9,7 +9,7 @@ python3 "$script_dir/../../scripts/check-native-localization.py" android
 cd "$android_root"
 bash -n scripts/verify-release-artifacts.sh scripts/smoke-release-apk.sh
 for expectation in release/expected-permissions.txt release/expected-native-libraries.txt; do
-  sort -c "$expectation"
+  LC_ALL=C sort -c "$expectation"
 done
 grep -Eq '^[0-9a-f]{64}$' release/expected-upload-cert-sha256.txt
 ./gradlew assembleDebug testDebugUnitTest lintDebug

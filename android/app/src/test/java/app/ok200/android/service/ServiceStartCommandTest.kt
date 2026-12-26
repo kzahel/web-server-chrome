@@ -2,6 +2,7 @@ package app.ok200.android.service
 
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Service
+import android.content.ComponentName
 import android.content.Intent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,11 +22,38 @@ class ServiceStartCommandTest {
     }
 
     @Test
-    fun startWithNotificationsDisabledRejectsHiddenRun() {
+    fun startWithNotificationsDisabledAnswersAndroidBeforeRejectingHiddenRun() {
         assertCommand(
             intent(WebServerService.ACTION_START),
+            "startForeground",
+            "foregroundStartAnswered",
+            "stopForeground",
             "rejectHiddenRun",
+            "stopSelf",
             actions = RecordingActions(notificationsAvailable = false)
+        )
+    }
+
+    @Test
+    fun cancelledStartAnswersAndroidBeforeStopping() {
+        assertCommand(
+            intent(WebServerService.ACTION_START),
+            "startForeground",
+            "foregroundStartAnswered",
+            "stopForeground",
+            "stopSelf",
+            actions = RecordingActions(cancelled = true)
+        )
+    }
+
+    @Test
+    fun refusedPromotionOfCancelledStartReportsNoFailure() {
+        assertCommand(
+            intent(WebServerService.ACTION_START),
+            "startForeground",
+            "foregroundStartAnswered",
+            "stopSelf",
+            actions = RecordingActions(cancelled = true, foregroundFailure = SecurityException("blocked"))
         )
     }
 
@@ -39,6 +67,7 @@ class ServiceStartCommandTest {
             assertCommand(
                 intent(WebServerService.ACTION_START),
                 "startForeground",
+                "foregroundStartAnswered",
                 "onForegroundStartFailed",
                 "stopSelf",
                 actions = RecordingActions(foregroundFailure = refusal)
@@ -51,6 +80,7 @@ class ServiceStartCommandTest {
         assertCommand(
             intent(WebServerService.ACTION_START),
             "startForeground",
+            "foregroundStartAnswered",
             "maintainNotification",
             "startServer"
         )
@@ -71,6 +101,13 @@ class ServiceStartCommandTest {
         }
     }
 
+    @Test
+    fun serviceStartWithoutComponentIsARefusal() {
+        assertFalse(ForegroundServiceStart.attemptStart { null })
+        assertFalse(ForegroundServiceStart.attemptStart { throw IllegalStateException("blocked") })
+        assertTrue(ForegroundServiceStart.attemptStart { ComponentName("package", "service") })
+    }
+
     private fun assertCommand(
         intent: Intent?,
         vararg expected: String,
@@ -86,6 +123,7 @@ class ServiceStartCommandTest {
 
     private class RecordingActions(
         private val notificationsAvailable: Boolean = true,
+        private val cancelled: Boolean = false,
         private val foregroundFailure: RuntimeException? = null
     ) : ServiceStartActions {
         val calls = mutableListOf<String>()
@@ -95,6 +133,11 @@ class ServiceStartCommandTest {
         override fun startForeground() {
             record("startForeground")
             foregroundFailure?.let { throw it }
+        }
+        override fun stopForeground() = record("stopForeground")
+        override fun foregroundStartAnswered(): Boolean {
+            record("foregroundStartAnswered")
+            return cancelled
         }
         override fun onForegroundStartFailed() = record("onForegroundStartFailed")
         override fun maintainNotification() = record("maintainNotification")

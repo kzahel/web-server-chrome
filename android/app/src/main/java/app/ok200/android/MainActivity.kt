@@ -72,12 +72,23 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        (application as? Ok200Application)?.refreshLocalization()
+        val app = ok200ApplicationOrNull()
+        if (app == null) {
+            finish()
+            return
+        }
+        app.refreshLocalization()
         viewModel.refreshSystemState()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The view model needs the product application, absent in a backup/restore process.
+        if (ok200ApplicationOrNull() == null) {
+            Log.w(TAG, "Closing: restricted application process")
+            finish()
+            return
+        }
         enableEdgeToEdge()
 
         setContent {

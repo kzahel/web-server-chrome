@@ -42,10 +42,17 @@ class WebServerService : Service() {
         val app = ok200ApplicationOrNull()
         if (app == null) {
             Log.w(TAG, "Start ignored: restricted application process")
-            stopSelf()
+            // An accepted foreground start can outlive the process that requested it, and
+            // Android crashes this one unless it is answered.
+            if (intent?.action == ACTION_START &&
+                ForegroundServiceStart.attempt { enterForeground(notificationBuilder().build()) }
+            ) {
+                leaveForeground()
+            }
+            stopSelf(startId)
             return START_NOT_STICKY
         }
-        return StartActions(app).dispatchStartCommand(intent)
+        return StartActions(app, startId).dispatchStartCommand(intent)
     }
 
     override fun onDestroy() {
@@ -56,19 +63,21 @@ class WebServerService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private inner class StartActions(private val app: Ok200Application) : ServiceStartActions {
+    private inner class StartActions(
+        private val app: Ok200Application,
+        private val startId: Int
+    ) : ServiceStartActions {
         override fun canShowOngoingNotification(): Boolean =
             ServiceNotificationPolicy.canShowOngoingNotification(this@WebServerService)
 
-        override fun rejectHiddenRun() = rejectHiddenForegroundService(app)
+        override fun rejectHiddenRun() = reportHiddenRun(app)
 
-        @SuppressLint("InlinedApi") // ServiceCompat ignores the type below API 29.
-        override fun startForeground() = ServiceCompat.startForeground(
-            this@WebServerService,
-            NOTIFICATION_ID,
-            buildNotification(app),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-        )
+        override fun startForeground() = enterForeground(buildNotification(app))
+
+        override fun stopForeground() = leaveForeground()
+
+        override fun foregroundStartAnswered(): Boolean =
+            app.serverController.onForegroundServiceStartAnswered()
 
         override fun onForegroundStartFailed() = app.serverController.onForegroundServiceStartFailed()
 
@@ -82,8 +91,19 @@ class WebServerService : Service() {
             app.settingsStore.desiredRunning = false
         }
 
-        override fun stopSelf() = this@WebServerService.stopSelf()
+        override fun stopSelf() = this@WebServerService.stopSelf(startId)
     }
+
+    @SuppressLint("InlinedApi") // ServiceCompat ignores the type below API 29.
+    private fun enterForeground(notification: Notification) = ServiceCompat.startForeground(
+        this,
+        NOTIFICATION_ID,
+        notification,
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+    )
+
+    private fun leaveForeground() =
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
 
     /** Keeps the notification current and enforced. Repeated starts share one job. */
     private fun maintainNotification(app: Ok200Application) {
@@ -102,16 +122,16 @@ class WebServerService : Service() {
             while (isActive) {
                 delay(NOTIFICATION_CHECK_INTERVAL_MILLIS)
                 if (!ServiceNotificationPolicy.canShowOngoingNotification(this@WebServerService)) {
-                    rejectHiddenForegroundService(app)
+                    reportHiddenRun(app)
+                    app.serverController.stopForegroundService()
                     break
                 }
             }
         }
     }
 
-    private fun rejectHiddenForegroundService(app: Ok200Application) {
+    private fun reportHiddenRun(app: Ok200Application) {
         app.serverController.onNotificationAvailabilityChanged(false)
-        stopSelf()
         Log.w(TAG, "Reliable background stopped: notification unavailable")
     }
 
@@ -143,16 +163,19 @@ class WebServerService : Service() {
             stopIntent(this),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Builder(this, SERVICE_NOTIFICATION_CHANNEL_ID)
-            .setContentTitle(localizedContext().getString(R.string.brand_name))
+        return notificationBuilder()
             .setContentText(content)
-            .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(openPending)
             .addAction(0, localizedContext().getString(R.string.action_stop), stopPending)
-            .setOngoing(true)
-            .setSilent(true)
             .build()
     }
+
+    private fun notificationBuilder(): NotificationCompat.Builder =
+        NotificationCompat.Builder(this, SERVICE_NOTIFICATION_CHANNEL_ID)
+            .setContentTitle(localizedContext().getString(R.string.brand_name))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setOngoing(true)
+            .setSilent(true)
 
     companion object {
         private const val NOTIFICATION_CHECK_INTERVAL_MILLIS = 5_000L

@@ -9,14 +9,17 @@ private const val TAG = "ServiceStartCommand"
 /** Side effects of a service start command, separated so its rules can run in JVM tests. */
 internal interface ServiceStartActions {
     fun canShowOngoingNotification(): Boolean
-    /** Reports the missing notification and stops the service. */
     fun rejectHiddenRun()
     fun startForeground()
+    fun stopForeground()
+    /** Ends the pending-start window, returning whether that start was cancelled meanwhile. */
+    fun foregroundStartAnswered(): Boolean
     fun onForegroundStartFailed()
     fun maintainNotification()
     fun startServer()
     fun stopServer()
     fun clearDesiredRunning()
+    /** Stops the service unless a newer start command is waiting. */
     fun stopSelf()
 }
 
@@ -36,21 +39,32 @@ internal fun ServiceStartActions.dispatchStartCommand(intent: Intent?): Int {
             stopServer()
             stopSelf()
         }
-        intent.action == WebServerService.ACTION_START -> when {
-            !canShowOngoingNotification() -> rejectHiddenRun()
-            !ForegroundServiceStart.attempt { startForeground() } -> {
-                onForegroundStartFailed()
-                stopSelf()
-            }
-            else -> {
-                maintainNotification()
-                startServer()
-            }
-        }
+        intent.action == WebServerService.ACTION_START -> dispatchStart()
         else -> {
             Log.w(TAG, "Ignoring unknown service action")
             stopSelf()
         }
     }
     return Service.START_NOT_STICKY
+}
+
+/**
+ * Always attempts startForeground() first, even for a start that will not run: Android
+ * crashes the process when a service it started for the foreground stops without trying.
+ */
+private fun ServiceStartActions.dispatchStart() {
+    val foreground = ForegroundServiceStart.attempt { startForeground() }
+    val cancelled = foregroundStartAnswered()
+    val visible = canShowOngoingNotification()
+    if (foreground && visible && !cancelled) {
+        maintainNotification()
+        startServer()
+        return
+    }
+    if (foreground) stopForeground()
+    when {
+        !visible -> rejectHiddenRun()
+        !cancelled -> onForegroundStartFailed()
+    }
+    stopSelf()
 }

@@ -454,11 +454,19 @@ while Android disallowed foreground promotion. The exception was uncaught, and
 foreground. Refusals at the service, controller, and boot receiver are logged
 and contained, and a refused start reports the existing "Unable to start
 server" error. Changing a running server to Reliable background keeps its
-previous mode if Android refuses the service start.
+previous mode if Android refuses the service start. A start that returns no
+service component counts as a refusal.
 
-**Application class.** The cause is inferred from the stack: Android's
-restricted backup/restore process hosts components in a plain `Application`.
-The service and boot receiver now return without work in that process.
+**Pending starts.** Android also crashes a process when a service it accepted
+for the foreground goes away before calling `startForeground()`. The controller
+therefore defers stopping the service while a start is pending. The service
+attempts `startForeground()` for every start command, then immediately leaves
+the foreground if the start was cancelled or notifications are unavailable.
+
+**Application class.** Android's restricted backup/restore process hosts
+components in a plain `Application`, which reproduced the reported exception.
+The activity now closes in that process, and the service and boot receiver
+return without starting a server.
 
 **Behavior change:** every start command is `START_NOT_STICKY`. If Android
 kills the process during a Reliable background run, the server stays stopped
@@ -470,12 +478,22 @@ No persisted setting, manifest permission, HTTP contract, deep link, or
 controller protocol changed. A sticky restart left over from an older version
 stops cleanly, so no upgrade ordering is needed.
 
-Local verification used Debug builds on an API 35 emulator. Delaying service
-creation past Android's 10-second foreground window reproduced the vitals
-exception in 0.2.6 source for Start, Stop, and action-less commands; the fixed
-build survived all three with no service left behind. The Android source gate
-and all 11 instrumentation tests passed. The backup-mode path has JVM coverage
-only, and neither fix has been verified on the affected Samsung firmware.
+Local verification used Debug builds on an API 35 emulator:
+
+- Delaying service creation past Android's 10-second foreground window
+  reproduced the vitals exception in 0.2.6 source for Start, Stop, and
+  action-less commands. The fixed build survived with no service left behind.
+- Cancelling an accepted start, or disabling the notification channel, before
+  promotion crashed the first version of this fix with
+  `ForegroundServiceDidNotStartInTimeException`. The final version survived.
+- Launching the activity and service inside a real full-backup process
+  reproduced the `ClassCastException` in 0.2.6 source. The fixed build did not
+  crash. The boot receiver's guard has JVM coverage only.
+
+The Android source gate passed, as did all 15 instrumentation tests with All
+Files Access granted. Without it, two tests that need a running server skip on
+Android 11 and later. Neither fix has been verified on the affected Samsung
+firmware or on API 36 and 37.
 
 ## Known gaps and next direction
 

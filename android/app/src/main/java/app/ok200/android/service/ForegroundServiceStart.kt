@@ -1,5 +1,6 @@
 package app.ok200.android.service
 
+import android.content.ComponentName
 import android.util.Log
 
 private const val TAG = "ForegroundServiceStart"
@@ -16,6 +17,14 @@ internal object ForegroundServiceStart {
         false
     }
 
+    /** Requests a service start; Android may also refuse by returning no component. */
+    inline fun attemptStart(start: () -> ComponentName?): Boolean {
+        var component: ComponentName? = null
+        if (!attempt { component = start() }) return false
+        if (component == null) logMissingService()
+        return component != null
+    }
+
     /**
      * API 31+ throws ForegroundServiceStartNotAllowedException, a subclass of the
      * IllegalStateException older releases throw. Matching the parent covers both without
@@ -26,5 +35,9 @@ internal object ForegroundServiceStart {
 
     fun logRefusal(error: RuntimeException) {
         Log.w(TAG, "Foreground service start refused", error)
+    }
+
+    fun logMissingService() {
+        Log.w(TAG, "Foreground service start refused: no service component")
     }
 }

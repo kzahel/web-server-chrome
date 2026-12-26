@@ -4,11 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import androidx.core.content.ContextCompat
 import app.ok200.android.ok200ApplicationOrNull
-import app.ok200.android.service.ForegroundServiceStart
 import app.ok200.android.service.ServiceNotificationPolicy
-import app.ok200.android.service.WebServerService
 import app.ok200.android.settings.ServerLifetimeMode
 
 private const val TAG = "BootReceiver"
@@ -36,10 +33,7 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
         settings.desiredRunning = true
-        val accepted = ForegroundServiceStart.attempt {
-            ContextCompat.startForegroundService(context, WebServerService.startIntent(context))
-        }
-        if (!accepted) {
+        if (!app.serverController.startForegroundService()) {
             settings.desiredRunning = false
             return
         }

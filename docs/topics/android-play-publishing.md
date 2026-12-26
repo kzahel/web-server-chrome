@@ -2,36 +2,38 @@
 
 Topic: store-publishing
 
-Status: All Files Access appeal **submitted 2026-11-01**, with a signed-release
-Android 12 demonstration video. Updated English listing and permission declaration
-were saved; Console confirms **3 changes sent for review**, including the
-pre-existing authorized 0.2.4 full rollout. Review and appeal outcomes remain
-pending. The rejected submission was reconciled as 0.2.4/code 9, submission 6.
-No new binary was uploaded for this response. [Tactical 025](../tactical/025-android-storage-access-review.md)
-owns this execution record; the runtime topic owns the retained feature decision.
+Status: **Automated tag-to-production Play publishing is active** (accepted
+2026-12-07). The November 2026 All Files Access review cleared (Console
+reconciled on 2026-12-07 with nothing in review, last publication 2026-11-04,
+and Policy status "No issues found"; see [Tactical 024](../tactical/024-nineteen-language-publication.md#outcome-reconciliation-2026-12-07)
+and [Tactical 025](../tactical/025-android-storage-access-review.md)).
+The unretried 0.2.5/code 10 production promotion was superseded by the
+tag-driven releases below:
 
-The following track/operation evidence was last reconciled on 2026-10-30:
-Android 0.2.5/code 10 is available on the internal track through successful
-[publication 40953902148](https://github.com/kzahel/web-server-chrome/actions/runs/40953902148).
-The physical Pixel updated through Google Play, retaining preferences and its
-folder grant. French/Japanese external HTTP serving passed with identical bytes.
-On 2026-10-30 the maintainer approved completing 0.2.4/code 9 and then staging
-0.2.5/code 10 at 1%. Completion run 41012541457 was API-accepted; read-only
-reconciliation 41013061441 reports code 9 completed. The immediate code 10 edit
-was rejected at commit because Google already has changes in review. Console
-independently shows 0.2.4 in review. Later on 2026-10-30 the maintainer
-explicitly superseded the staged target with **0.2.5/code 10 at 100%**. Production check 41110868956 confirmed
-code 9 completed and code 10 known to Play. Full-production submission
-41110992191 passed candidate/provenance checks but Google rejected its commit
-with `FAILED_PRECONDITION`: changes are still in review. Read-only
-reconciliation 41111131415 confirms code 9 remains completed and code 10 known;
-no code 10 production change was committed. The approved target
-remains code 10 completed (100%); no further rollout-direction approval is
-needed when review clears and exact candidate/track checks still match.
-Preserve the review, reconcile before retrying, and retain all guards.
-Scheduled advancement stays report-only. [Tactical 024](../tactical/024-nineteen-language-publication.md)
-owns current evidence; Tactical 022 retains the German release and Tactical 021
-infrastructure qualification. Private account identities stay in operational inventory.
+- **Android 0.2.6 / code 11 (2026-12-07):** First release through the automated
+  tag-to-production pipeline: [tag build 47807502758](https://github.com/kzahel/web-server-chrome/actions/runs/47807502758)
+  → [release dispatch 47808760982](https://github.com/kzahel/web-server-chrome/actions/runs/47808760982)
+  → [publication 47808800341](https://github.com/kzahel/web-server-chrome/actions/runs/47808800341)
+  (internal `completed` and production `completed` / 100%, superseding code 9,
+  deployment `8346159841`, AAB SHA-256
+  `a559e64300060e42c03fb12e2c883c0120d9403fc91ff8384ce7f9cfb61d2c0b`). Live
+  production delivery was subsequently observed in Play Vitals for code 11.
+- **Android 0.2.7 / code 12 (2026-12-26):** Submitted through the same
+  tag-to-production pipeline: [tag build 51984752355](https://github.com/kzahel/web-server-chrome/actions/runs/51984752355)
+  → [release dispatch 51986094665](https://github.com/kzahel/web-server-chrome/actions/runs/51986094665)
+  → [publication 51986118025](https://github.com/kzahel/web-server-chrome/actions/runs/51986118025)
+  (internal `completed` and production `completed` / 100%, superseding code 11,
+  deployment `8866572015`, AAB SHA-256
+  `d003613570932272b2e9f0025f658618201be76e014b793874ce208f627d7195`, status
+  `submitted`). API submission is distinct from Google Play review approval and
+  public store availability; Play-delivered physical acceptance and post-rollout
+  Vitals monitoring for code 12 remain open.
+
+Historical evidence from earlier manual/staged campaigns lives in
+[Tactical 024](../tactical/024-nineteen-language-publication.md) (nineteen
+languages and 0.2.4/0.2.5 reconciliation), Tactical 022 (German release), and
+Tactical 021 (infrastructure qualification). Scheduled advancement stays
+report-only. Private account identities stay in operational inventory.
 
 ## All Files Access review
 
@@ -92,13 +94,13 @@ This is not a Play-delivered APK acceptance run. Anonymous video lookup verified
 reviewer access. The current release's direct SD-root discovery limitation and
 the separately tested source fix are explicit in Tactical 025.
 
-Next: await the appeal/review response, then reconcile Console and the exact
-track/candidate before another promotion. The approved eventual target remains
-0.2.5/code 10 at 100%; no code 10 production submission was performed here.
-Do not replace immutable 0.2.4/0.2.5 artifacts with the newly edited source.
-If Google requests more evidence, reuse the exact-release receipts and answer
-the concrete eligibility question. Permission removal requires a new explicit
-product decision and persisted-root/boot migration planning. Google's
+Outcome: Console reconciliation on 2026-12-07 confirmed nothing remained in
+review, last publication 2026-11-04, and Policy status "No issues found". The
+unretried 0.2.5/code 10 production target was superseded by 0.2.6/code 11 (and
+subsequently 0.2.7/code 12) through the tag-driven pipeline above. Retain the
+immutable historical release artifacts and exact-release receipts in case Google
+requests future re-verification. Permission removal still requires a new
+explicit product decision and persisted-root/boot migration planning. Google's
 [policy](https://support.google.com/googleplay/android-developer/answer/10467955?hl=en)
 and [declaration guidance](https://support.google.com/googleplay/android-developer/answer/9214102?hl=en)
 remain the external eligibility contract.

@@ -68,7 +68,7 @@ class ServiceStartCommandTest {
                 intent(WebServerService.ACTION_START),
                 "startForeground",
                 "foregroundStartAnswered",
-                "onForegroundStartFailed",
+                "onForegroundStartFailed $REQUEST",
                 "stopSelf",
                 actions = RecordingActions(foregroundFailure = refusal)
             )
@@ -82,7 +82,7 @@ class ServiceStartCommandTest {
             "startForeground",
             "foregroundStartAnswered",
             "maintainNotification",
-            "startServer"
+            "startServer $REQUEST"
         )
     }
 
@@ -117,6 +117,10 @@ class ServiceStartCommandTest {
         assertEquals(expected.toList(), actions.calls)
     }
 
+    private companion object {
+        const val REQUEST = 7
+    }
+
     private fun intent(value: String?): Intent = object : Intent() {
         override fun getAction(): String? = value
     }
@@ -135,13 +139,13 @@ class ServiceStartCommandTest {
             foregroundFailure?.let { throw it }
         }
         override fun stopForeground() = record("stopForeground")
-        override fun foregroundStartAnswered(): Boolean {
+        override fun foregroundStartAnswered(): Int? {
             record("foregroundStartAnswered")
-            return cancelled
+            return REQUEST.takeUnless { cancelled }
         }
-        override fun onForegroundStartFailed() = record("onForegroundStartFailed")
+        override fun onForegroundStartFailed(request: Int) = record("onForegroundStartFailed $request")
         override fun maintainNotification() = record("maintainNotification")
-        override fun startServer() = record("startServer")
+        override fun startServer(request: Int) = record("startServer $request")
         override fun stopServer() = record("stopServer")
         override fun clearDesiredRunning() = record("clearDesiredRunning")
         override fun stopSelf() = record("stopSelf")

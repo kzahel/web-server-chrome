@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.util.Log
+import androidx.annotation.StringRes
 import app.ok200.android.R
 import app.ok200.android.power.DozeMonitor
 import app.ok200.android.power.WakeLockManager
@@ -14,7 +15,6 @@ import app.ok200.android.server.storage.FilesystemFileTree
 import app.ok200.android.server.storage.ReadOnlyFileTree
 import app.ok200.android.server.storage.SafFileTree
 import app.ok200.android.service.ForegroundServiceStart
-import app.ok200.android.service.PendingForegroundStarts
 import app.ok200.android.service.ServiceNotificationPolicy
 import app.ok200.android.service.WebServerService
 import app.ok200.android.settings.ServerLifetimeMode
@@ -22,6 +22,7 @@ import app.ok200.android.settings.ServerLifetimePolicy
 import app.ok200.android.settings.SettingsStore
 import app.ok200.android.settings.WakeLockMode
 import java.io.File
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -59,13 +60,14 @@ data class ServerState(
 class AndroidServerController(
     context: Context,
     private val settings: SettingsStore,
-    private val powerMonitor: DozeMonitor
+    private val powerMonitor: DozeMonitor,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val commandMutex = Mutex()
     private val wakeLocks = WakeLockManager(appContext)
-    private val foregroundStarts = PendingForegroundStarts()
+    private val requests = RunRequests()
     private val _state = MutableStateFlow(
         ServerState(configuredPort = settings.port, rootUri = settings.rootUri)
     )
@@ -79,12 +81,7 @@ class AndroidServerController(
         when (settings.lifetimeMode) {
             ServerLifetimeMode.RELIABLE -> {
                 if (!ServiceNotificationPolicy.canShowOngoingNotification(appContext)) {
-                    settings.desiredRunning = false
-                    scope.launch {
-                        commandMutex.withLock {
-                            failStart(appContext.localizedContext().getString(R.string.error_reliable_notifications_required))
-                        }
-                    }
+                    failRun(R.string.error_reliable_notifications_required)
                     return
                 }
                 settings.desiredRunning = true
@@ -93,67 +90,63 @@ class AndroidServerController(
             ServerLifetimeMode.APP_OPEN,
             ServerLifetimeMode.BACKGROUND -> {
                 settings.desiredRunning = false
-                scope.launch { startNow(reliableRun = false) }
+                val request = requests.start()
+                scope.launch { startNow(reliableRun = false, request) }
             }
         }
     }
 
-    /** Called by the foreground service after it has posted its notification. */
-    fun requestStartFromService() {
+    /** Called by the foreground service after it has posted its notification for [request]. */
+    fun requestStartFromService(request: Int) {
         if (settings.lifetimeMode != ServerLifetimeMode.RELIABLE ||
             !ServiceNotificationPolicy.canShowOngoingNotification(appContext)
         ) {
             onNotificationAvailabilityChanged(false)
-            scope.launch {
-                commandMutex.withLock {
-                    failStart(appContext.localizedContext().getString(R.string.error_reliable_notifications_required))
-                }
-            }
+            failRun(R.string.error_reliable_notifications_required)
             return
         }
-        settings.desiredRunning = true
-        scope.launch { startNow(reliableRun = true) }
+        scope.launch { startNow(reliableRun = true, request) }
     }
 
     /**
      * Android refused the foreground service, so a reliable run cannot be honored. Any
      * already-running server stops too rather than silently degrading to best effort.
      */
-    fun onForegroundServiceStartFailed() {
-        settings.desiredRunning = false
-        scope.launch {
-            commandMutex.withLock {
-                failStart(appContext.localizedContext().getString(R.string.error_unable_to_start_server))
-            }
-        }
+    fun onForegroundServiceStartFailed(request: Int = requests.stop()) =
+        failRun(R.string.error_unable_to_start_server, request)
+
+    fun requestStop() = requestStop(requests.stop())
+
+    /** Handles the notification's Stop, which a newer start may already have replaced. */
+    fun requestStopFromService() {
+        requests.stopFromService()?.let(::requestStop)
     }
 
-    fun requestStop() {
+    private fun requestStop(request: Int) {
         settings.desiredRunning = false
-        // Cancel now: the service may answer a pending start before stopNow() runs.
-        foregroundStarts.cancel()
-        scope.launch { stopNow() }
+        scope.launch { stopNow(request) }
     }
 
-    suspend fun startNow(reliableRun: Boolean): ServerState = commandMutex.withLock {
+    suspend fun startNow(
+        reliableRun: Boolean,
+        request: Int = requests.start()
+    ): ServerState = commandMutex.withLock {
         val current = _state.value
+        if (requests.isStopped(request)) return current
         if (current.running) {
             if (reliableRun && settings.lifetimeMode == ServerLifetimeMode.RELIABLE) {
-                settings.desiredRunning = true
                 wakeLocks.acquire(effectiveWakeLockMode())
             }
             return current
         }
         if (current.phase == ServerPhase.STARTING) return current
-        // A stop overtook this reliable start, and its service is already going away.
-        if (reliableRun && !settings.desiredRunning) return current
 
         val rootValue = settings.rootUri
         if (rootValue.isNullOrBlank()) {
-            return failStart(appContext.localizedContext().getString(R.string.error_no_folder_selected))
+            return failStart(appContext.localizedContext().getString(R.string.error_no_folder_selected), request)
         }
         val rootUri = runCatching { Uri.parse(rootValue) }.getOrNull()
-            ?: return failStart(appContext.localizedContext().getString(R.string.error_selected_folder_invalid))
+            ?: return failStart(appContext.localizedContext().getString(R.string.error_selected_folder_invalid), request)
 
         _state.value = ServerState(
             phase = ServerPhase.STARTING,
@@ -198,14 +191,18 @@ class AndroidServerController(
             return _state.value
         } catch (error: Exception) {
             Log.e(TAG, "Failed to start server", error)
-            return failStart(error.message ?: appContext.localizedContext().getString(R.string.error_unable_to_start_server))
+            return failStart(
+                error.message ?: appContext.localizedContext().getString(R.string.error_unable_to_start_server),
+                request
+            )
         }
     }
 
-    suspend fun stopNow(): ServerState = commandMutex.withLock {
+    suspend fun stopNow(request: Int = requests.stop()): ServerState = commandMutex.withLock {
         val current = _state.value
+        if (!requests.isLatest(request)) return current
         if (!current.running && current.phase != ServerPhase.STARTING && current.phase != ServerPhase.FAILED) {
-            if (!settings.desiredRunning) stopForegroundService()
+            stopForegroundServiceFor(request)
             return current
         }
 
@@ -221,8 +218,7 @@ class AndroidServerController(
             configuredPort = settings.port,
             rootUri = settings.rootUri
         )
-        // Otherwise a newer reliable start already owns the service.
-        if (!settings.desiredRunning) stopForegroundService()
+        stopForegroundServiceFor(request)
         Log.i(TAG, "Server stopped")
         return _state.value
     }
@@ -252,10 +248,12 @@ class AndroidServerController(
             stopForegroundService()
         } else if (_state.value.running || _state.value.phase == ServerPhase.STARTING) {
             settings.desiredRunning = true
-            if (!startForegroundService()) {
-                settings.lifetimeMode = previousMode
-                settings.desiredRunning = previousDesiredRunning
-                return false
+            if (!requests.continueInService(::launchForegroundService)) {
+                // A run that is already stopping needs no service, so its new mode stands.
+                val stopping = requests.stopRequested
+                settings.desiredRunning = previousDesiredRunning && !stopping
+                if (!stopping) settings.lifetimeMode = previousMode
+                return stopping
             }
         }
         return true
@@ -292,7 +290,7 @@ class AndroidServerController(
         settings.startOnBoot = false
         if (affectedRun) settings.reliableNotificationBlockedNotice = true
         wakeLocks.release()
-        if (_state.value.running || _state.value.phase == ServerPhase.STARTING) {
+        if (affectedRun) {
             requestStop()
         } else {
             stopForegroundService()
@@ -314,8 +312,20 @@ class AndroidServerController(
         scope.cancel()
     }
 
-    private fun failStart(message: String): ServerState {
-        settings.desiredRunning = false
+    /** Reports a run that never reached [startNow], unless a newer request replaced it. */
+    private fun failRun(@StringRes message: Int, request: Int = requests.stop()) {
+        if (requests.isLatest(request)) settings.desiredRunning = false
+        scope.launch {
+            commandMutex.withLock {
+                if (requests.isLatest(request)) {
+                    failStart(appContext.localizedContext().getString(message), request)
+                }
+            }
+        }
+    }
+
+    private fun failStart(message: String, request: Int): ServerState {
+        if (requests.isLatest(request)) settings.desiredRunning = false
         batteryJob?.cancel()
         batteryJob = null
         runCatching { server?.stop() }
@@ -327,7 +337,7 @@ class AndroidServerController(
             rootUri = settings.rootUri,
             error = message
         )
-        stopForegroundService()
+        stopForegroundServiceFor(request)
         return _state.value
     }
 
@@ -384,26 +394,29 @@ class AndroidServerController(
                         level in 1..settings.shutdownBatteryThreshold && _state.value.running
                     ) {
                         Log.w(TAG, "Battery low ($level%) — stopping server")
-                        settings.desiredRunning = false
                         // This collector cannot wait for itself to be cancelled under stopNow.
-                        scope.launch { stopNow() }
+                        requestStop()
                     }
                 }
         }
     }
 
     /** Returns false when Android refuses to start the reliable-run service. */
-    fun startForegroundService(): Boolean = foregroundStarts.request {
-        ForegroundServiceStart.attemptStart {
-            appContext.startForegroundService(WebServerService.startIntent(appContext))
-        }
+    fun startForegroundService(): Boolean = requests.startService(::launchForegroundService)
+
+    private fun launchForegroundService(): Boolean = ForegroundServiceStart.attemptStart {
+        appContext.startForegroundService(WebServerService.startIntent(appContext))
     }
 
     /** Stops the service, waiting for any pending foreground start to be answered first. */
-    fun stopForegroundService() = foregroundStarts.stop {
+    fun stopForegroundService() = requests.releaseService(::stopService)
+
+    private fun stopForegroundServiceFor(request: Int) = requests.releaseServiceFor(request, ::stopService)
+
+    private fun stopService() {
         appContext.stopService(Intent(appContext, WebServerService::class.java))
     }
 
-    /** Called once per start command; returns whether that start was cancelled meanwhile. */
-    fun onForegroundServiceStartAnswered(): Boolean = foregroundStarts.answered()
+    /** Called once per start command; returns its request, or null if it was cancelled. */
+    fun onForegroundServiceStartAnswered(): Int? = requests.answerServiceStart()
 }

@@ -76,16 +76,17 @@ class WebServerService : Service() {
 
         override fun stopForeground() = leaveForeground()
 
-        override fun foregroundStartAnswered(): Boolean =
+        override fun foregroundStartAnswered(): Int? =
             app.serverController.onForegroundServiceStartAnswered()
 
-        override fun onForegroundStartFailed() = app.serverController.onForegroundServiceStartFailed()
+        override fun onForegroundStartFailed(request: Int) =
+            app.serverController.onForegroundServiceStartFailed(request)
 
         override fun maintainNotification() = maintainNotification(app)
 
-        override fun startServer() = app.serverController.requestStartFromService()
+        override fun startServer(request: Int) = app.serverController.requestStartFromService(request)
 
-        override fun stopServer() = app.serverController.requestStop()
+        override fun stopServer() = app.serverController.requestStopFromService()
 
         override fun clearDesiredRunning() {
             app.settingsStore.desiredRunning = false

@@ -12,11 +12,12 @@ internal interface ServiceStartActions {
     fun rejectHiddenRun()
     fun startForeground()
     fun stopForeground()
-    /** Ends the pending-start window, returning whether that start was cancelled meanwhile. */
-    fun foregroundStartAnswered(): Boolean
-    fun onForegroundStartFailed()
+    /** Ends the pending-start window, returning the start's request or null if cancelled. */
+    fun foregroundStartAnswered(): Int?
+    fun onForegroundStartFailed(request: Int)
     fun maintainNotification()
-    fun startServer()
+    fun startServer(request: Int)
+    /** Stops the server unless a newer start is waiting. */
     fun stopServer()
     fun clearDesiredRunning()
     /** Stops the service unless a newer start command is waiting. */
@@ -54,17 +55,17 @@ internal fun ServiceStartActions.dispatchStartCommand(intent: Intent?): Int {
  */
 private fun ServiceStartActions.dispatchStart() {
     val foreground = ForegroundServiceStart.attempt { startForeground() }
-    val cancelled = foregroundStartAnswered()
+    val request = foregroundStartAnswered()
     val visible = canShowOngoingNotification()
-    if (foreground && visible && !cancelled) {
+    if (foreground && visible && request != null) {
         maintainNotification()
-        startServer()
+        startServer(request)
         return
     }
     if (foreground) stopForeground()
     when {
         !visible -> rejectHiddenRun()
-        !cancelled -> onForegroundStartFailed()
+        request != null -> onForegroundStartFailed(request)
     }
     stopSelf()
 }

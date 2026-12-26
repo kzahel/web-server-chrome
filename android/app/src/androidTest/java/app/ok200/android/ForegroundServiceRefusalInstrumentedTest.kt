@@ -16,12 +16,18 @@ import app.ok200.android.server.AndroidServerController
 import app.ok200.android.server.ServerPhase
 import app.ok200.android.settings.ServerLifetimeMode
 import app.ok200.android.settings.SettingsStore
+import java.util.concurrent.LinkedBlockingQueue
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
@@ -36,7 +42,14 @@ class ForegroundServiceRefusalInstrumentedTest {
     }
     private val context = RefusingContext(app) { refusal() }
     private val settings = SettingsStore(context)
-    private val controller = AndroidServerController(context, settings, app.dozeMonitor)
+    @Volatile
+    private var heldWork: LinkedBlockingQueue<Runnable>? = null
+    private val dispatcher = object : CoroutineDispatcher() {
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            heldWork?.add(block) ?: Dispatchers.IO.dispatch(context, block)
+        }
+    }
+    private val controller = AndroidServerController(context, settings, app.dozeMonitor, dispatcher)
 
     @Before
     fun allowNotifications() {
@@ -96,6 +109,24 @@ class ForegroundServiceRefusalInstrumentedTest {
         assertFalse(controller.state.value.running)
     }
 
+    @Test
+    fun stopOvertakingQueuedReliablePromotionStopsServerAndService() {
+        startBestEffortServer()
+        refusal = { ComponentName(app, "accepted") }
+        assertTrue(controller.onLifetimeModeChanged(ServerLifetimeMode.RELIABLE))
+        val work = LinkedBlockingQueue<Runnable>()
+        heldWork = work
+
+        controller.requestStartFromService(controller.onForegroundServiceStartAnswered()!!)
+        controller.requestStop()
+        heldWork = null
+        while (true) (work.poll() ?: break).run()
+
+        assertEquals(ServerPhase.STOPPED, controller.state.value.phase)
+        assertFalse(settings.desiredRunning)
+        assertEquals(1, context.serviceStops)
+    }
+
     private fun startBestEffortServer() {
         val document = app.contentResolver.persistedUriPermissions.firstOrNull { it.isReadPermission }?.uri
         val root = document ?: Uri.fromFile(app.cacheDir).takeIf { canServeFiles() }
@@ -124,6 +155,13 @@ class ForegroundServiceRefusalInstrumentedTest {
         override fun getApplicationContext(): Context = this
 
         override fun startForegroundService(service: Intent): ComponentName? = refuse()
+
+        var serviceStops = 0
+
+        override fun stopService(name: Intent): Boolean {
+            serviceStops++
+            return true
+        }
 
         override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
             super.getSharedPreferences(TEST_PREFS, mode)

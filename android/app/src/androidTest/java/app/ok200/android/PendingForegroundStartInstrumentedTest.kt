@@ -9,9 +9,12 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.ok200.android.server.ServerPhase
 import app.ok200.android.service.WebServerService
 import app.ok200.android.settings.ServerLifetimeMode
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -29,6 +32,7 @@ class PendingForegroundStartInstrumentedTest {
     private val controller = app.serverController
     private val settings = app.settingsStore
     private val originalMode = settings.lifetimeMode
+    private val originalRoot = settings.rootUri
     private lateinit var activity: ActivityScenario<MainActivity>
 
     @Before
@@ -39,13 +43,16 @@ class PendingForegroundStartInstrumentedTest {
         }
         activity = ActivityScenario.launch(MainActivity::class.java)
         settings.lifetimeMode = ServerLifetimeMode.RELIABLE
+        settings.rootUri = null
+        runBlocking { controller.stopNow() }
     }
 
     @After
     fun restore() {
         activity.close()
-        controller.requestStop()
+        runBlocking { controller.stopNow() }
         settings.lifetimeMode = originalMode
+        settings.rootUri = originalRoot
     }
 
     @Test
@@ -57,6 +64,17 @@ class PendingForegroundStartInstrumentedTest {
     @Test
     fun leavingReliableModeBeforePromotionDoesNotCrash() = assertSurvives {
         controller.onLifetimeModeChanged(ServerLifetimeMode.BACKGROUND)
+    }
+
+    @Test
+    fun olderNotificationStopDoesNotCancelNewerStart() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.startService(WebServerService.stopIntent(app))
+            controller.requestStart()
+        }
+
+        // Without a folder the start fails, which proves it ran instead of being cancelled.
+        runBlocking { withTimeout(5_000) { controller.state.first { it.phase == ServerPhase.FAILED } } }
     }
 
     private fun assertSurvives(stop: () -> Unit) {

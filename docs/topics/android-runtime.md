@@ -462,6 +462,9 @@ for the foreground goes away before calling `startForeground()`. The controller
 therefore defers stopping the service while a start is pending. The service
 attempts `startForeground()` for every start command, then immediately leaves
 the foreground if the start was cancelled or notifications are unavailable.
+The controller numbers start and stop requests, so queued work from an older
+request cannot undo a newer one. A notification Stop that Android delivers
+after accepting a newer start is ignored.
 
 **Application class.** Android's restricted backup/restore process hosts
 components in a plain `Application`, which reproduced the reported exception.
@@ -490,8 +493,8 @@ Local verification used Debug builds on an API 35 emulator:
   reproduced the `ClassCastException` in 0.2.6 source. The fixed build did not
   crash. The boot receiver's guard has JVM coverage only.
 
-The Android source gate passed, as did all 15 instrumentation tests with All
-Files Access granted. Without it, two tests that need a running server skip on
+The Android source gate passed, as did all 17 instrumentation tests with All
+Files Access granted. Without it, three tests that need a running server skip on
 Android 11 and later. Neither fix has been verified on the affected Samsung
 firmware or on API 36 and 37.
 

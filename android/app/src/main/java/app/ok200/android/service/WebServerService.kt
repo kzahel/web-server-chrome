@@ -2,21 +2,27 @@ package app.ok200.android.service
 
 import app.ok200.android.localization.localizedContext
 import kotlinx.coroutines.flow.combine
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import app.ok200.android.MainActivity
 import app.ok200.android.Ok200Application
 import app.ok200.android.R
+import app.ok200.android.ok200ApplicationOrNull
+import app.ok200.android.server.ServerPhase
 import app.ok200.android.settings.WakeLockMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -29,55 +35,17 @@ private const val NOTIFICATION_ID = 1
 
 /** Foreground-service adapter for background and boot-started server runs. */
 class WebServerService : Service() {
-    private val app: Ok200Application
-        get() = application as Ok200Application
-
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var foregroundAccepted = false
-
-    override fun onCreate() {
-        super.onCreate()
-        if (!ServiceNotificationPolicy.canShowOngoingNotification(this)) {
-            rejectHiddenForegroundService()
-            return
-        }
-        foregroundAccepted = true
-        startForeground(NOTIFICATION_ID, buildNotification())
-        serviceScope.launch {
-            app.serverController.state.combine(app.localizationChanges) { state, _ -> state }.collectLatest {
-                getSystemService(NotificationManager::class.java)
-                    .notify(NOTIFICATION_ID, buildNotification())
-            }
-        }
-        serviceScope.launch {
-            while (isActive) {
-                delay(NOTIFICATION_CHECK_INTERVAL_MILLIS)
-                if (!ServiceNotificationPolicy.canShowOngoingNotification(this@WebServerService)) {
-                    rejectHiddenForegroundService()
-                    break
-                }
-            }
-        }
-        Log.i(TAG, "Foreground service created")
-    }
+    private var notificationJob: Job? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!foregroundAccepted || !ServiceNotificationPolicy.canShowOngoingNotification(this)) {
-            rejectHiddenForegroundService()
+        val app = ok200ApplicationOrNull()
+        if (app == null) {
+            Log.w(TAG, "Start ignored: restricted application process")
+            stopSelf()
             return START_NOT_STICKY
         }
-        startForeground(NOTIFICATION_ID, buildNotification())
-        when (intent?.action) {
-            ACTION_STOP -> app.serverController.requestStop()
-            ACTION_START, null -> {
-                if (app.settingsStore.desiredRunning || intent?.action == ACTION_START) {
-                    app.serverController.requestStartFromService()
-                } else {
-                    stopSelf()
-                }
-            }
-        }
-        return START_STICKY
+        return StartActions(app).dispatchStartCommand(intent)
     }
 
     override fun onDestroy() {
@@ -88,14 +56,66 @@ class WebServerService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun rejectHiddenForegroundService() {
-        foregroundAccepted = false
+    private inner class StartActions(private val app: Ok200Application) : ServiceStartActions {
+        override fun canShowOngoingNotification(): Boolean =
+            ServiceNotificationPolicy.canShowOngoingNotification(this@WebServerService)
+
+        override fun rejectHiddenRun() = rejectHiddenForegroundService(app)
+
+        @SuppressLint("InlinedApi") // ServiceCompat ignores the type below API 29.
+        override fun startForeground() = ServiceCompat.startForeground(
+            this@WebServerService,
+            NOTIFICATION_ID,
+            buildNotification(app),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        )
+
+        override fun onForegroundStartFailed() = app.serverController.onForegroundServiceStartFailed()
+
+        override fun maintainNotification() = maintainNotification(app)
+
+        override fun startServer() = app.serverController.requestStartFromService()
+
+        override fun stopServer() = app.serverController.requestStop()
+
+        override fun clearDesiredRunning() {
+            app.settingsStore.desiredRunning = false
+        }
+
+        override fun stopSelf() = this@WebServerService.stopSelf()
+    }
+
+    /** Keeps the notification current and enforced. Repeated starts share one job. */
+    private fun maintainNotification(app: Ok200Application) {
+        if (notificationJob?.isActive == true) return
+        notificationJob = serviceScope.launch {
+            launch {
+                app.serverController.state.combine(app.localizationChanges) { state, _ -> state }.collectLatest {
+                    // Posting after the run ends could outlive the service as a stale notification.
+                    val phase = app.serverController.state.value.phase
+                    if (phase == ServerPhase.STARTING || phase == ServerPhase.RUNNING) {
+                        getSystemService(NotificationManager::class.java)
+                            .notify(NOTIFICATION_ID, buildNotification(app))
+                    }
+                }
+            }
+            while (isActive) {
+                delay(NOTIFICATION_CHECK_INTERVAL_MILLIS)
+                if (!ServiceNotificationPolicy.canShowOngoingNotification(this@WebServerService)) {
+                    rejectHiddenForegroundService(app)
+                    break
+                }
+            }
+        }
+    }
+
+    private fun rejectHiddenForegroundService(app: Ok200Application) {
         app.serverController.onNotificationAvailabilityChanged(false)
         stopSelf()
         Log.w(TAG, "Reliable background stopped: notification unavailable")
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(app: Ok200Application): Notification {
         val state = app.serverController.state.value
         val port = if (state.port > 0) state.port else app.settingsStore.port
         val lock = when (app.settingsStore.wakeLockMode) {

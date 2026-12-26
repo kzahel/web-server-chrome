@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.7]
+
+### Fixed
+- Fix crashes when Android blocks the background service from starting. The app
+  now shows an error instead.
+- Fix a crash when Android runs the app for backup or restore.
+
+### Changed
+- If Android ends the app during a Reliable background run, the server stays
+  stopped until you start it again or the device restarts with Start on boot on.
+
 ## [0.2.6]
 
 ### Fixed

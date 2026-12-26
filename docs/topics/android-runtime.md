@@ -437,6 +437,46 @@ The Android source gate and all eight instrumentation tests passed on API 35.
 The regression test verified both localized counts with working resources and
 the fallback when Android's quantity lookup throws.
 
+### 2026-12-26: foreground-service starts and backup-mode process
+
+Play vitals on 2026-12-26 reported two live clusters, with 0.2.6/code 11 the
+highest affected version:
+
+| Reports (28 days) | Crash path | Affected |
+|---:|---|---|
+| 30, about 4 users | `ForegroundServiceStartNotAllowedException` in `WebServerService.onCreate` | API 35-37, codes 6, 9 and 11; bursts of 4-8 per day on a Galaxy F17 5G and a Galaxy Tab S11 Ultra |
+| 1, 1 user | `ClassCastException` reading `Ok200Application` in `WebServerService` | API 36, code 11, on the same Galaxy F17 5G model |
+
+**Foreground start.** `onCreate()` entered the foreground for every service
+creation, including a sticky restart or a stale notification Stop delivered
+while Android disallowed foreground promotion. The exception was uncaught, and
+`START_STICKY` let Android try again. Now only an explicit start enters the
+foreground. Refusals at the service, controller, and boot receiver are logged
+and contained, and a refused start reports the existing "Unable to start
+server" error. Changing a running server to Reliable background keeps its
+previous mode if Android refuses the service start.
+
+**Application class.** The cause is inferred from the stack: Android's
+restricted backup/restore process hosts components in a plain `Application`.
+The service and boot receiver now return without work in that process.
+
+**Behavior change:** every start command is `START_NOT_STICKY`. If Android
+kills the process during a Reliable background run, the server stays stopped
+until the user starts it or an enabled boot start runs. On the stock API 35
+emulator, 0.2.6 did resume serving after a process kill, so this gives up a
+recovery that worked there in exchange for not crash-looping elsewhere.
+
+No persisted setting, manifest permission, HTTP contract, deep link, or
+controller protocol changed. A sticky restart left over from an older version
+stops cleanly, so no upgrade ordering is needed.
+
+Local verification used Debug builds on an API 35 emulator. Delaying service
+creation past Android's 10-second foreground window reproduced the vitals
+exception in 0.2.6 source for Start, Stop, and action-less commands; the fixed
+build survived all three with no service left behind. The Android source gate
+and all 11 instrumentation tests passed. The backup-mode path has JVM coverage
+only, and neither fix has been verified on the affected Samsung firmware.
+
 ## Known gaps and next direction
 
 - Play automation is owned by [Android Play publishing](android-play-publishing.md).

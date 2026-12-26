@@ -14,6 +14,7 @@ import app.ok200.android.power.WakeLockManager
 import app.ok200.android.server.storage.FilesystemFileTree
 import app.ok200.android.server.storage.ReadOnlyFileTree
 import app.ok200.android.server.storage.SafFileTree
+import app.ok200.android.service.ForegroundServiceStart
 import app.ok200.android.service.ServiceNotificationPolicy
 import app.ok200.android.service.WebServerService
 import app.ok200.android.settings.ServerLifetimeMode
@@ -86,8 +87,7 @@ class AndroidServerController(
                     return
                 }
                 settings.desiredRunning = true
-                val intent = WebServerService.startIntent(appContext)
-                ContextCompat.startForegroundService(appContext, intent)
+                if (!startForegroundService()) onForegroundServiceStartFailed()
             }
             ServerLifetimeMode.APP_OPEN,
             ServerLifetimeMode.BACKGROUND -> {
@@ -112,6 +112,19 @@ class AndroidServerController(
         }
         settings.desiredRunning = true
         scope.launch { startNow(reliableRun = true) }
+    }
+
+    /**
+     * Android refused the foreground service, so a reliable run cannot be honored. Any
+     * already-running server stops too rather than silently degrading to best effort.
+     */
+    fun onForegroundServiceStartFailed() {
+        settings.desiredRunning = false
+        scope.launch {
+            commandMutex.withLock {
+                failStart(appContext.localizedContext().getString(R.string.error_unable_to_start_server))
+            }
+        }
     }
 
     fun requestStop() {
@@ -212,6 +225,10 @@ class AndroidServerController(
         if (settings.lifetimeMode == ServerLifetimeMode.APP_OPEN && _state.value.running) requestStop()
     }
 
+    /**
+     * Returns false, leaving the previous mode and any running server untouched, when
+     * Reliable background is unavailable or Android refuses its foreground service.
+     */
     fun onLifetimeModeChanged(mode: ServerLifetimeMode): Boolean {
         if (mode == ServerLifetimeMode.RELIABLE &&
             !ServiceNotificationPolicy.canShowOngoingNotification(appContext)
@@ -219,6 +236,8 @@ class AndroidServerController(
             return false
         }
 
+        val previousMode = settings.lifetimeMode
+        val previousDesiredRunning = settings.desiredRunning
         settings.lifetimeMode = mode
         if (mode != ServerLifetimeMode.RELIABLE) {
             settings.desiredRunning = false
@@ -227,7 +246,11 @@ class AndroidServerController(
             stopForegroundService()
         } else if (_state.value.running || _state.value.phase == ServerPhase.STARTING) {
             settings.desiredRunning = true
-            ContextCompat.startForegroundService(appContext, WebServerService.startIntent(appContext))
+            if (!startForegroundService()) {
+                settings.lifetimeMode = previousMode
+                settings.desiredRunning = previousDesiredRunning
+                return false
+            }
         }
         return true
     }
@@ -361,6 +384,10 @@ class AndroidServerController(
                     }
                 }
         }
+    }
+
+    private fun startForegroundService(): Boolean = ForegroundServiceStart.attempt {
+        ContextCompat.startForegroundService(appContext, WebServerService.startIntent(appContext))
     }
 
     private fun stopForegroundService() {

@@ -52,7 +52,7 @@ class SettingsStore(context: Context) {
         get() = prefs.safeBoolean(KEY_SPA_ENABLED, false)
         set(value) = prefs.edit { putBoolean(KEY_SPA_ENABLED, value) }
 
-    /** True only for a background-service run that Android may recreate. */
+    /** True only while a reliable foreground-service run is requested or active. */
     var desiredRunning: Boolean
         get() = prefs.safeBoolean(KEY_DESIRED_RUNNING, false)
         set(value) = prefs.edit { putBoolean(KEY_DESIRED_RUNNING, value) }

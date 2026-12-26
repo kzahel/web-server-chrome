@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Context
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -12,6 +13,12 @@ import app.ok200.android.power.DozeMonitor
 import app.ok200.android.server.AndroidServerController
 import app.ok200.android.service.SERVICE_NOTIFICATION_CHANNEL_ID
 import app.ok200.android.settings.SettingsStore
+
+/**
+ * The product application, or null in Android's restricted backup/restore process,
+ * which substitutes a plain [Application] for the one declared in the manifest.
+ */
+fun Context.ok200ApplicationOrNull(): Ok200Application? = applicationContext as? Ok200Application
 
 class Ok200Application : Application() {
 

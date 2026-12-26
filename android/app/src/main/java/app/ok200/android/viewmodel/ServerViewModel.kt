@@ -129,9 +129,7 @@ class ServerViewModel(application: Application) : AndroidViewModel(application) 
             return true
         }
         if (!controller.onLifetimeModeChanged(mode)) {
-            pendingNotificationAction = PendingNotificationAction.RELIABLE
-            refreshNotificationPermission()
-            return true
+            return requestNotificationsIfMissing(PendingNotificationAction.RELIABLE)
         }
         pendingNotificationAction = null
         _lifetimeMode.value = settings.lifetimeMode
@@ -160,9 +158,7 @@ class ServerViewModel(application: Application) : AndroidViewModel(application) 
         if (_lifetimeMode.value != ServerLifetimeMode.RELIABLE &&
             !controller.onLifetimeModeChanged(ServerLifetimeMode.RELIABLE)
         ) {
-            pendingNotificationAction = PendingNotificationAction.START_ON_BOOT
-            refreshNotificationPermission()
-            return true
+            return requestNotificationsIfMissing(PendingNotificationAction.START_ON_BOOT)
         }
         _lifetimeMode.value = settings.lifetimeMode
         _startOnBoot.value = controller.setStartOnBoot(true)
@@ -231,6 +227,14 @@ class ServerViewModel(application: Application) : AndroidViewModel(application) 
             }
             null -> Unit
         }
+    }
+
+    /** A refused mode needs notification access only when notifications are actually missing. */
+    private fun requestNotificationsIfMissing(action: PendingNotificationAction): Boolean {
+        refreshNotificationPermission()
+        val missing = !_notificationPermissionGranted.value
+        pendingNotificationAction = action.takeIf { missing }
+        return missing
     }
 
     fun clearUiMessage() {
